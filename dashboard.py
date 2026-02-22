@@ -7,31 +7,33 @@ from pathlib import Path
 st.set_page_config(page_title="CLV Executive Dashboard", layout="wide")
 
 # --------------------------------------------------
-# DATA LOADING (Robust path handling)
+# DATA LOADING
 # --------------------------------------------------
-st.title("Customer Lifetime Value Dashboard")
+st.title("Customer Lifetime Value Executive Dashboard")
 
 uploaded_file = st.file_uploader(
     "Upload CLV dataset (CSV)",
     type=["csv"]
 )
 
-# Resolve fallback dataset path safely
 BASE_DIR = Path(__file__).resolve().parent
 DATA_PATH = BASE_DIR / "data" / "processed" / "clv_summary.csv"
+
+@st.cache_data
+def load_data(path):
+    return pd.read_csv(path)
 
 if uploaded_file:
     clv_summary = pd.read_csv(uploaded_file)
 else:
     if DATA_PATH.exists():
-        clv_summary = pd.read_csv(DATA_PATH)
+        clv_summary = load_data(DATA_PATH)
     else:
         st.error(f"Dataset not found at: {DATA_PATH}")
         st.stop()
 
 st.caption(
-    "Required columns: clv (required), "
-    "CustomerID and clv_segment optional."
+    "Required column: 'clv'. Optional columns: 'CustomerID', 'clv_segment'."
 )
 
 # --------------------------------------------------
@@ -44,25 +46,25 @@ if "clv" not in clv_summary.columns:
 clv_summary["clv"] = pd.to_numeric(clv_summary["clv"], errors="coerce")
 clv_summary = clv_summary.dropna(subset=["clv"])
 
+# --------------------------------------------------
+# DATA QUALITY SUMMARY
+# --------------------------------------------------
 st.header("Data Quality Summary")
 
 missing_pct = clv_summary.isna().mean() * 100
-outlier_pct = (
-    (clv_summary["clv"] > clv_summary["clv"].quantile(0.99))
-    .mean() * 100
-)
+outlier_cutoff = clv_summary["clv"].quantile(0.99)
+outlier_pct = (clv_summary["clv"] > outlier_cutoff).mean() * 100
 
 col1, col2, col3 = st.columns(3)
 
 col1.metric("Dataset Size", len(clv_summary))
-col2.metric("Avg Missing %", f"{missing_pct.mean():.2f}%")
-col3.metric("High CLV Outliers", f"{outlier_pct:.2f}%")
-
+col2.metric("Average Missing %", f"{missing_pct.mean():.2f}%")
+col3.metric("Top 1% CLV Outliers", f"{outlier_pct:.2f}%")
 
 # --------------------------------------------------
 # EXECUTIVE KPIs
 # --------------------------------------------------
-st.markdown("## Executive KPIs")
+st.header("Executive KPIs")
 
 col1, col2, col3, col4 = st.columns(4)
 
@@ -72,40 +74,36 @@ col3.metric("Median CLV", f"{clv_summary['clv'].median():,.2f}")
 col4.metric("Total CLV Value", f"{clv_summary['clv'].sum():,.0f}")
 
 st.caption(
-    "CLV estimated over available dataset horizon. "
-    "Interpretation depends on transaction history coverage."
+    "CLV reflects modeled lifetime value over the historical transaction horizon."
 )
-
 
 # --------------------------------------------------
 # CLV DISTRIBUTION
 # --------------------------------------------------
 st.header("Customer Value Distribution")
 
-st.checkbox("Log-scale distribution", value=True, key="log_scale")
-trim_outliers = st.checkbox("Trim top 1% outliers", value=False)
+use_log = st.checkbox("Log-scale distribution", value=True)
+trim_outliers = st.checkbox("Trim top 1% outliers (visual only)", value=False)
 
 plot_df = clv_summary.copy()
 
 if trim_outliers:
-    cutoff = plot_df["clv"].quantile(0.99)
-    plot_df = plot_df[plot_df["clv"] <= cutoff]
+    plot_df = plot_df[plot_df["clv"] <= outlier_cutoff]
 
 fig, ax = plt.subplots(figsize=(8, 5))
 ax.hist(plot_df["clv"], bins=50, edgecolor="black")
 
-if st.session_state.log_scale:
+if use_log:
     ax.set_xscale("log")
 
-ax.set_title("CLV Distribution", fontsize=12)
-ax.set_xlabel("CLV")
+ax.set_title("CLV Distribution")
+ax.set_xlabel("Customer Lifetime Value")
 ax.set_ylabel("Customer Count")
 
 st.pyplot(fig)
 
-
 # --------------------------------------------------
-# CUSTOMER SEGMENTS
+# CUSTOMER SEGMENTATION
 # --------------------------------------------------
 if "clv_segment" in clv_summary.columns:
     st.header("Customer Segmentation")
@@ -123,22 +121,21 @@ st.subheader("Segment Strategy Guidance")
 strategy_df = pd.DataFrame({
     "Segment": ["High CLV", "Medium CLV", "Low CLV"],
     "Recommended Action": [
-        "Retention priority, premium service",
-        "Upsell / cross-sell campaigns",
-        "Cost control, automation focus"
+        "Retention priority and premium servicing",
+        "Upsell and cross-sell targeting",
+        "Cost-efficient automation strategy"
     ],
-    "Risk Note": [
-        "Over-servicing cost risk",
-        "Conversion uncertainty",
+    "Risk Consideration": [
+        "Over-servicing margin risk",
+        "Uncertain uplift elasticity",
         "Low ROI potential"
     ]
 })
 
 st.table(strategy_df)
 
-
 # --------------------------------------------------
-# TOP CUSTOMERS TABLE
+# TOP CUSTOMERS
 # --------------------------------------------------
 st.header("Top High-Value Customers")
 
@@ -146,7 +143,6 @@ st.dataframe(
     clv_summary.sort_values("clv", ascending=False).head(20),
     use_container_width=True
 )
-
 
 # --------------------------------------------------
 # RETENTION SCENARIO SIMULATION
@@ -158,39 +154,47 @@ retention_rate = st.slider(
     0.1, 0.9, 0.4, 0.05
 )
 
-clv_summary["simulated_profit"] = (
-    clv_summary["clv"] * retention_rate
+gross_margin = st.slider(
+    "Gross Margin %",
+    0.1, 0.9, 0.6, 0.05
+)
+
+simulated_profit = (
+    clv_summary["clv"] *
+    retention_rate *
+    gross_margin
 )
 
 st.metric(
     "Estimated Campaign Profit",
-    f"{clv_summary['simulated_profit'].sum():,.0f}"
+    f"{simulated_profit.sum():,.0f}"
 )
 
+st.caption(
+    "Profit simulation assumes margin-adjusted CLV and uniform response probability."
+)
 
 # --------------------------------------------------
 # CAC SENSITIVITY ANALYSIS
 # --------------------------------------------------
 st.header("Customer Acquisition Cost Sensitivity")
 
-cac = st.slider("Customer Acquisition Cost", 1, 50, 10)
+cac = st.slider("Customer Acquisition Cost (CAC)", 1, 50, 10)
 retention_cost = st.slider("Retention Cost per Customer", 0, 30, 5)
 
-clv_summary["net_clv"] = (
+net_clv = (
     clv_summary["clv"]
     - cac
     - retention_cost
 )
 
-
 st.metric(
     "Average Net CLV",
-    f"{clv_summary['net_clv'].mean():,.2f}"
+    f"{net_clv.mean():,.2f}"
 )
 
-
 # --------------------------------------------------
-# MARKETING BUDGET SIMULATION
+# BUDGET ALLOCATION SIMULATION
 # --------------------------------------------------
 st.header("Budget Allocation Simulation")
 
@@ -201,55 +205,56 @@ total_budget = st.number_input(
 
 if "clv_segment" in clv_summary.columns:
 
-    budget_df = (
-        clv_summary
+    budget_df = pd.DataFrame({
+        "clv_segment": clv_summary["clv_segment"],
+        "simulated_profit": simulated_profit
+    })
+
+    segment_profit = (
+        budget_df
         .groupby("clv_segment")["simulated_profit"]
         .mean()
         .reset_index()
     )
 
-    if budget_df["simulated_profit"].sum() > 0:
+    if segment_profit["simulated_profit"].sum() > 0:
 
-        budget_df["budget_share"] = (
-            budget_df["simulated_profit"]
-            / budget_df["simulated_profit"].sum()
+        segment_profit["budget_share"] = (
+            segment_profit["simulated_profit"]
+            / segment_profit["simulated_profit"].sum()
         )
 
-        budget_df["recommended_budget"] = (
-            budget_df["budget_share"] * total_budget
+        segment_profit["recommended_budget"] = (
+            segment_profit["budget_share"] * total_budget
         )
 
         st.bar_chart(
-            budget_df.set_index("clv_segment")["recommended_budget"]
+            segment_profit.set_index("clv_segment")["recommended_budget"]
         )
 
-
-# --------------------------------------------------
-# TRANSPARENCY NOTE
-# --------------------------------------------------
 st.caption(
-    "Budget allocation and CAC assumptions are simulated "
-    "because marketing cost data is not present in the source dataset."
+    "Budget allocation derived from segment-level expected profit contribution."
 )
 
-
 # --------------------------------------------------
-# Assumptions & Limitations
+# ASSUMPTIONS & LIMITATIONS
 # --------------------------------------------------
 st.header("Assumptions & Limitations")
 
 st.markdown("""
 **Key Assumptions**
 
-- CAC and retention costs are simulated due to missing marketing cost data.
-- Retention conversion assumes uniform response across segments.
-- CLV calculation period depends on dataset time coverage.
+- CAC and retention costs are simulated due to absence of marketing cost data.
+- Retention probability assumed uniform across customer segments.
+- CLV reflects modeled lifetime value over available transaction history.
+- Outliers defined as top 1% for visualization stability only and not removed from KPI calculations.
 
 **Limitations**
 
-- No cohort-level retention tracking.
-- Marketing attribution not available.
-- Dataset may contain historical bias or outliers.
+- No cohort-based retention modeling.
+- No channel attribution data.
+- No audited financial cost structure.
+- Simulations are directional and intended for strategic planning.
 
-This dashboard is for strategic simulation, not audited financial reporting.
+This dashboard is designed for revenue strategy simulation and demonstration purposes, not audited financial reporting.
 """)
