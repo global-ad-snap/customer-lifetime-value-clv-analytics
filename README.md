@@ -18,7 +18,7 @@
 
 An executive-ready interactive dashboard has been developed using Streamlit to operationalize the CLV framework.
 
-🔗 **Live Demo:** _Deployment link will be added after hosting_
+🔗 **Live Demo:** https://customer-lifetime-value-clv-analytics-globaladsnap.streamlit.app/
 
 The dashboard enables real-time exploration of:
 - Customer lifetime value distribution  
