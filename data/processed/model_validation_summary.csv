@@ -1,0 +1,5 @@
+metric,value
+holdout_mae,0.5823862692719793
+holdout_rmse,0.961374067032005
+mean_predicted_purchases,0.4065803923129945
+mean_actual_purchases,0.6433759078387178

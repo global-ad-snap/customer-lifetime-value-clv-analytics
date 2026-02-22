@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.pyc
+*.pyo
+*.pyd
+
+# Jupyter
+.ipynb_checkpoints/
+
+# Virtual environments
+venv/
+env/
+.venv/
+
+# System
+.DS_Store
+Thumbs.db
+
+# Raw data (DO NOT UPLOAD)
+data/raw/
+
+# Large files
+*.xlsx
+
+# Local config
+.env
+
+# Streamlit / Dash cache (if applicable)
+.streamlit/
+
+# Mac/Linux
+*.swp
+
+# Logs
+*.log
